@@ -8,7 +8,7 @@ import logging
 from telegram.ext import ApplicationBuilder, CommandHandler
 
 import config
-from handlers import build_conv_handler, cmd_start, cmd_stats, cmd_analytics, cmd_cancel, cmd_open
+from handlers import (build_conv_handler, cmd_start, cmd_stats, cmd_analytics,\n                      cmd_cancel, cmd_open, cmd_canceltrade, canceltrade_callback)
 
 logging.basicConfig(
     format="%(asctime)s | %(levelname)-8s | %(message)s",
@@ -30,7 +30,7 @@ def main():
     app.add_handler(CommandHandler("start",  cmd_start))
     app.add_handler(CommandHandler("stats",  cmd_stats))
     app.add_handler(CommandHandler("analytics", cmd_analytics))
-    app.add_handler(CommandHandler("open",   cmd_open))
+    app.add_handler(CommandHandler("open",   cmd_open))\n    app.add_handler(CommandHandler("canceltrade", cmd_canceltrade))\n    app.add_handler(CallbackQueryHandler(canceltrade_callback, pattern=r"^canceltrade:"))
     app.add_handler(CommandHandler("cancel", cmd_cancel))
 
     log.info("━━━ Trading Journal Bot ready ━━━")
