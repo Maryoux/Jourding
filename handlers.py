@@ -770,17 +770,21 @@ async def cmd_stats(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if s["total"] == 0:
             await msg.edit_text("📊 No closed trades yet. Drop a Before chart to start!")
             return
-        best  = f"{s['best'][0]}  `+{s['best'][1]:.2f}R`"  if s.get("best")  else "—"
+        best  = f"{s['best'][0]}  `+{s['best'][1]:.2f}R`" if s.get("best") else "—"
         worst = f"{s['worst'][0]}  `{s['worst'][1]:.2f}R`" if s.get("worst") else "—"
+        pf = s["profit_factor"]
+        pf_text = "∞" if pf == float("inf") else (f"{pf:.2f}" if pf is not None else "N/A")
+        avg_win = f"+{s['avg_win']:.2f}R" if s["avg_win"] is not None else "N/A"
+        avg_loss = f"{s['avg_loss']:.2f}R" if s["avg_loss"] is not None else "N/A"
         await msg.edit_text(
             f"📊 *Journal — {s['total']} closed trades*\n\n"
-            f"Win rate: `{s['win_rate']}%`  ({s['wins']}W / {s['losses']}L / {s['be']}BE)\\n"
-            f"Net R: `{s['net_r']:+.2f}R`  |  Expectancy: `{s['expectancy']:+.2f}R/trade`\\n"
-            f"Profit Factor: `{'∞' if s['profit_factor'] == float('inf') else (f\"{s['profit_factor']:.2f}\" if s['profit_factor'] is not None else 'N/A')}`\\n"
-            f"Avg R:R: `{s['avg_rr']:.2f}R`  ({s.get('valid_rr_trades', 0)} valid trades)\\n"
-            f"Avg Win: `{f\"+{s['avg_win']:.2f}R\" if s['avg_win'] is not None else 'N/A'}`  |  Avg Loss: `{f\"{s['avg_loss']:.2f}R\" if s['avg_loss'] is not None else 'N/A'}`\\n\\n"
-            f"🏆 Best:  {best}\\n"
-            f"💀 Worst: {worst}\\n\\n"
+            f"Win rate: `{s['win_rate']}%`  ({s['wins']}W / {s['losses']}L / {s['be']}BE)\n"
+            f"Net R: `{s['net_r']:+.2f}R`  |  Expectancy: `{s['expectancy']:+.2f}R/trade`\n"
+            f"Profit Factor: `{pf_text}`\n"
+            f"Avg R:R: `{s['avg_rr']:.2f}R`  ({s.get('valid_rr_trades', 0)} valid trades)\n"
+            f"Avg Win: `{avg_win}`  |  Avg Loss: `{avg_loss}`\n\n"
+            f"🏆 Best:  {best}\n"
+            f"💀 Worst: {worst}\n\n"
             f"Use /analytics for breakdown by setup, session, emotion, and more.",
             parse_mode="Markdown",
         )
@@ -809,7 +813,7 @@ async def cmd_analytics(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             rows = data["dimensions"].get(dimension, [])
             if not rows:
                 continue
-            lines.append(f"\\n*{title}*")
+            lines.append(f"\n*{title}*")
             for row in rows[:5]:
                 wr = f"{row['win_rate']:.1f}%" if row["win_rate"] is not None else "N/A"
                 net = f"{row['net_r']:+.2f}R" if row["net_r"] is not None else "N/A"
@@ -817,14 +821,14 @@ async def cmd_analytics(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 pf = row["profit_factor"]
                 pf_text = "∞" if pf == float("inf") else (f"{pf:.2f}" if pf is not None else "N/A")
                 lines.append(
-                    f"• *{row['name']}*: {row['trades']} trades | WR {wr}\\n"
-                    f"  Net {net} | Avg {avg} | PF {pf_text}\\n"
+                    f"• *{row['name']}*: {row['trades']} trades | WR {wr}\n"
+                    f"  Net {net} | Avg {avg} | PF {pf_text}\n"
                     f"  {row['wins']}W / {row['losses']}L / {row['be']}BE "
                     f"({row['valid_rr_trades']} valid R)"
                 )
-        lines.append("\\n_R metrics exclude trades with missing/invalid prices. "
+        lines.append("\n_R metrics exclude trades with missing/invalid prices. "
                      "Setup totals can overlap when a trade has multiple setups._")
-        await msg.edit_text("\\n".join(lines), parse_mode="Markdown")
+        await msg.edit_text("\n".join(lines), parse_mode="Markdown")
     except Exception as e:
         log.exception("Analytics error")
         await msg.edit_text(f"❌ Could not generate analytics: {e}")
