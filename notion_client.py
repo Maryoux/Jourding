@@ -334,6 +334,120 @@ def get_stats() -> dict:
         "win_rate": round(win_rate, 1),
         "avg_rr": round(avg_rr, 2),
         "valid_rr_trades": len(rr_values),
+        "net_r": round(sum(rr_values), 2),
+        "expectancy": round(avg_rr, 2),
+        "profit_factor": (
+            round(sum(x for x in rr_values if x > 0) / abs(sum(x for x in rr_values if x < 0)), 2)
+            if any(x < 0 for x in rr_values)
+            else (None if not any(x > 0 for x in rr_values) else float("inf"))
+        ),
+        "avg_win": round(sum(x for x in rr_values if x > 0) / len([x for x in rr_values if x > 0]), 2)
+            if any(x > 0 for x in rr_values) else None,
+        "avg_loss": round(sum(x for x in rr_values if x < 0) / len([x for x in rr_values if x < 0]), 2)
+            if any(x < 0 for x in rr_values) else None,
         "best": max(trade_rrs, key=lambda x: x[1]) if trade_rrs else None,
         "worst": min(trade_rrs, key=lambda x: x[1]) if trade_rrs else None,
     }
+
+
+
+# ── Analytics breakdown ───────────────────────────────────────────────────────
+
+def get_analytics() -> dict:
+    """Break down closed trades by setup, session, direction, grade, emotion, symbol."""
+    import math
+    from collections import defaultdict
+
+    pages = query_closed_trades()
+    dimensions = {
+        "Symbol": lambda p: [
+            ((p.get("properties", {}).get("Symbol", {}).get("title") or [{}])[0]
+             .get("plain_text", "Unknown"))
+        ],
+        "Session": lambda p: [
+            ((p.get("properties", {}).get("Session", {}).get("select") or {}).get("name")
+             or "Unspecified")
+        ],
+        "Direction": lambda p: [
+            ((p.get("properties", {}).get("Direction", {}).get("select") or {}).get("name")
+             or "Unspecified")
+        ],
+        "Grade": lambda p: [
+            ((p.get("properties", {}).get("Grade", {}).get("select") or {}).get("name")
+             or "Unspecified")
+        ],
+        "Emotion": lambda p: [
+            ((p.get("properties", {}).get("Emotion", {}).get("select") or {}).get("name")
+             or "Unspecified")
+        ],
+        "Setup": lambda p: (
+            [x.get("name") for x in p.get("properties", {}).get("Setup", {}).get("multi_select", [])]
+            or ["Unspecified"]
+        ),
+    }
+    grouped = {
+        name: defaultdict(lambda: {"trades": 0, "wins": 0, "losses": 0, "be": 0, "rr": []})
+        for name in dimensions
+    }
+
+    for page in pages:
+        props = page.get("properties", {})
+        result = (props.get("Result", {}).get("select") or {}).get("name", "")
+        entry, stop, exit_price = (
+            props.get("Entry", {}).get("number"),
+            props.get("SL", {}).get("number"),
+            props.get("Exit", {}).get("number"),
+        )
+        direction = (props.get("Direction", {}).get("select") or {}).get("name", "")
+        rr = None
+        vals = (entry, stop, exit_price)
+        if all(isinstance(v, (int, float)) and not isinstance(v, bool)
+               and math.isfinite(float(v)) and float(v) != 0 for v in vals):
+            entry, stop, exit_price = map(float, vals)
+            if direction == "Long":
+                risk, reward = entry - stop, exit_price - entry
+            elif direction == "Short":
+                risk, reward = stop - entry, entry - exit_price
+            else:
+                risk, reward = 0, 0
+            if risk > 0 and math.isfinite(reward):
+                candidate = reward / risk
+                if math.isfinite(candidate):
+                    rr = candidate
+
+        for dimension, getter in dimensions.items():
+            for label in getter(page):
+                bucket = grouped[dimension][label]
+                bucket["trades"] += 1
+                if result == "Win":
+                    bucket["wins"] += 1
+                elif result == "Loss":
+                    bucket["losses"] += 1
+                elif result == "BE":
+                    bucket["be"] += 1
+                if rr is not None:
+                    bucket["rr"].append(rr)
+
+    output = {}
+    for dimension, buckets in grouped.items():
+        rows = []
+        for label, bucket in buckets.items():
+            values = bucket["rr"]
+            gross_win = sum(x for x in values if x > 0)
+            gross_loss = abs(sum(x for x in values if x < 0))
+            decisive = bucket["wins"] + bucket["losses"]
+            rows.append({
+                "name": label, "trades": bucket["trades"],
+                "wins": bucket["wins"], "losses": bucket["losses"], "be": bucket["be"],
+                "valid_rr_trades": len(values),
+                "win_rate": round(bucket["wins"] / decisive * 100, 1) if decisive else None,
+                "net_r": round(sum(values), 2) if values else None,
+                "avg_r": round(sum(values) / len(values), 2) if values else None,
+                "profit_factor": round(gross_win / gross_loss, 2) if gross_loss else (
+                    float("inf") if gross_win else None
+                ),
+            })
+        rows.sort(key=lambda x: (x["valid_rr_trades"], x["trades"]), reverse=True)
+        output[dimension] = rows
+
+    return {"total": len(pages), "dimensions": output}
