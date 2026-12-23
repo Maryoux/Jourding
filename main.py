@@ -5,7 +5,7 @@ Entry point. Registers all handlers and starts polling.
 """
 
 import logging
-from telegram.ext import ApplicationBuilder, CommandHandler
+from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandler
 
 import config
 from handlers import (build_conv_handler, cmd_start, cmd_stats, cmd_analytics,\n                      cmd_cancel, cmd_open, cmd_canceltrade, canceltrade_callback)
