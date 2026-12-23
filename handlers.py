@@ -102,16 +102,25 @@ def lbl(v: str) -> str:
     e = EMOJIS.get(v, "")
     return f"{v} {e}" if e else v
 
+def cancel_row() -> list[InlineKeyboardButton]:
+    return [InlineKeyboardButton("❌ Cancel", callback_data="flow:cancel")]
+
+def cancel_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([cancel_row()])
+
 def kb(options: list[list[str]], prefix: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
+    rows = [
         [InlineKeyboardButton(lbl(v), callback_data=f"{prefix}:{v}") for v in row]
         for row in options
-    ])
+    ]
+    rows.append(cancel_row())
+    return InlineKeyboardMarkup(rows)
 
 def skip_kb(prefix: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[
-        InlineKeyboardButton("Skip ⏭️", callback_data=f"{prefix}:skip")
-    ]])
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("Skip ⏭️", callback_data=f"{prefix}:skip")],
+        cancel_row(),
+    ])
 
 def val(cb: str) -> str:
     return cb.split(":", 1)[1]
@@ -132,6 +141,7 @@ def setup_kb(selected: list[str]) -> InlineKeyboardMarkup:
         InlineKeyboardButton("✏️ Type my own", callback_data="setup:__custom__"),
         InlineKeyboardButton("✅ Done",         callback_data="setup:__done__"),
     ])
+    rows.append(cancel_row())
     return InlineKeyboardMarkup(rows)
 
 def summary(d: dict) -> str:
@@ -176,7 +186,9 @@ async def receive_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         reply_markup=InlineKeyboardMarkup([[
             InlineKeyboardButton("📊 Before — Entry", callback_data="type:before"),
             InlineKeyboardButton("🏁 After — Exit",   callback_data="type:after"),
-        ]]),
+        ],
+            cancel_row(),
+        ]),
     )
     return PHOTO_TYPE
 
@@ -219,6 +231,7 @@ async def step_photo_type(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int
         if t.get("entry"): row_label += f"  @ {t['entry']}"
         if setup_str:      row_label += f"  [{setup_str}]"
         buttons.append([InlineKeyboardButton(row_label, callback_data=f"pick:{t['id']}")])
+    buttons.append(cancel_row())
 
     await q.message.edit_text(
         "🏁 *After — Exit chart*\n\nWhich open trade is this closing?",
@@ -275,7 +288,7 @@ async def step_setup_pick(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int
         await q.edit_message_text(
             "✏️ *Type your setup name:*\n\n"
             "_It'll be saved as a button for next time._",
-            parse_mode="Markdown",
+            parse_mode="Markdown", reply_markup=cancel_kb(),
         )
         return CUSTOM_SETUP
 
@@ -412,6 +425,7 @@ async def _show_confirm_prices(bot_msg, ctx: ContextTypes.DEFAULT_TYPE) -> int:
         [
             InlineKeyboardButton("⏭️ Skip prices", callback_data="prices:skip"),
         ],
+        cancel_row(),
     ])
 
     await bot_msg.edit_text(
@@ -739,7 +753,18 @@ async def _log_after(bot_msg, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 # ── /cancel ───────────────────────────────────────────────────────────────────
+async def cancel_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """Cancel the active flow from any inline keyboard."""
+    q = update.callback_query
+    await q.answer("Entry cancelled.")
+    ctx.user_data.clear()
+    await q.edit_message_text("❌ Cancelled. Drop a chart to start again.")
+    return ConversationHandler.END
+
 async def cmd_cancel(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
+    """Cancel the active flow with /cancel."""
+    if not authorized(update):
+        return ConversationHandler.END
     ctx.user_data.clear()
     await update.message.reply_text("❌ Cancelled. Drop a chart to start again.")
     return ConversationHandler.END
@@ -911,7 +936,10 @@ def build_conv_handler() -> ConversationHandler:
                 CallbackQueryHandler(step_result, pattern=r"^result:")
             ],
         },
-        fallbacks=[CommandHandler("cancel", cmd_cancel)],
+        fallbacks=[
+            CommandHandler("cancel", cmd_cancel),
+            CallbackQueryHandler(cancel_callback, pattern=r"^flow:cancel$"),
+        ],
         per_user=True,
         allow_reentry=True,
     )
