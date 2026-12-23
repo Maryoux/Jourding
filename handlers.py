@@ -878,6 +878,7 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         "`/stats`   — performance summary\n"
         "`/analytics` — performance breakdown\n"
         "`/open`    — list open trades\n"
+        "`/canceltrade` — mark invalidated Open trade as Cancelled\n"
         "`/cancel`  — cancel current entry",
         parse_mode="Markdown",
     )
