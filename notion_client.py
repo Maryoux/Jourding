@@ -190,6 +190,50 @@ def close_trade(
     return r.json()
 
 
+
+# ── Cancel an Open trade (setup invalidated before entry) ─────────────────────
+def cancel_open_trade(page_id: str) -> dict:
+    """
+    Mark a saved Open trade as Cancelled without deleting its page or chart.
+    The Status option must already exist in the Notion database; this function
+    deliberately does not modify the database schema.
+    """
+    schema = requests.get(
+        f"{API}/databases/{config.NOTION_DATABASE_ID}",
+        headers=_headers(), timeout=15,
+    )
+    schema.raise_for_status()
+    status_prop = schema.json().get("properties", {}).get("Status", {})
+    status_config = status_prop.get("select") or {}
+    options = {item.get("name") for item in status_config.get("options", [])}
+    if "Cancelled" not in options:
+        raise ValueError(
+            "Pilihan 'Cancelled' belum tersedia pada property Status di Notion. "
+            "Tambahkan opsi 'Cancelled' secara manual pada database, lalu coba lagi. "
+            "Bot tidak mengubah struktur database."
+        )
+
+    # Re-check the page is still Open to avoid cancelling a trade already closed.
+    page = requests.get(f"{API}/pages/{page_id}", headers=_headers(), timeout=15)
+    page.raise_for_status()
+    current_status = (
+        page.json().get("properties", {}).get("Status", {}).get("select") or {}
+    ).get("name")
+    if current_status != "Open":
+        raise ValueError(
+            f"Trade ini bukan lagi berstatus Open (status saat ini: {current_status or 'kosong'})."
+        )
+
+    response = requests.patch(
+        f"{API}/pages/{page_id}",
+        headers=_headers(),
+        json={"properties": {"Status": _select("Cancelled")}},
+        timeout=15,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
 # ── Query open trades ─────────────────────────────────────────────────────────
 
 def query_open_trades() -> list[dict]:
