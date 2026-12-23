@@ -756,6 +756,7 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         f"{auto_tag}"
         "_(Exit auto-filled: Win=TP, Loss=SL, BE=Entry)_\n\n"
         "`/stats`   — performance summary\n"
+        "`/analytics` — performance breakdown\n"
         "`/open`    — list open trades\n"
         "`/cancel`  — cancel current entry",
         parse_mode="Markdown",
