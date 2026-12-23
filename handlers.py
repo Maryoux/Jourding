@@ -752,6 +752,101 @@ async def _log_after(bot_msg, ctx: ContextTypes.DEFAULT_TYPE):
         ctx.user_data.clear()
 
 
+
+# ── Cancel a saved Open trade (setup invalidated before entry) ─────────────────
+async def cmd_canceltrade(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not authorized(update):
+        return
+    msg = await update.message.reply_text("⏳ Fetching open trades…")
+    try:
+        trades = notion.query_open_trades()
+        if not trades:
+            await msg.edit_text("📭 No Open trades available to cancel.")
+            return
+        buttons = []
+        for t in trades:
+            label = f"{t['symbol']} {t['dir']}  {t['date']}"
+            setups = " + ".join(t.get("setups", []))
+            if setups:
+                label += f"  [{setups}]"
+            buttons.append([InlineKeyboardButton(
+                label, callback_data=f"canceltrade:select:{t['id']}"
+            )])
+        buttons.append([InlineKeyboardButton("↩️ Back", callback_data="canceltrade:back")])
+        await msg.edit_text(
+            "❌ *Cancel an Open trade*\n\nSelect the trade whose setup was invalidated:",
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup(buttons),
+        )
+    except Exception as e:
+        log.exception("Cancel-trade list error")
+        await msg.edit_text(f"❌ Could not fetch Open trades: {e}")
+
+
+async def canceltrade_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    if not authorized(update):
+        await q.answer("Not authorized.", show_alert=True)
+        return
+    await q.answer()
+    parts = q.data.split(":")
+    action = parts[1] if len(parts) > 1 else ""
+
+    if action == "back":
+        await q.edit_message_text("↩️ Cancel-trade action aborted. No trade was changed.")
+        return
+
+    if action == "select" and len(parts) == 3:
+        page_id = parts[2]
+        try:
+            trades = notion.query_open_trades()
+            trade = next((t for t in trades if t["id"] == page_id), None)
+            if not trade:
+                await q.edit_message_text(
+                    "⚠️ This trade is no longer Open or could not be found. Nothing was changed."
+                )
+                return
+            ctx.user_data["canceltrade_pending_id"] = page_id
+            setup_text = " + ".join(trade.get("setups", [])) or "—"
+            await q.edit_message_text(
+                "⚠️ *Confirm trade cancellation*\n\n"
+                f"*{trade['symbol']}* {trade['dir']}  {trade['date']}\n"
+                f"Setup: {setup_text}\n\n"
+                "The record and Before-Chart will remain in Notion. "
+                "Only Status will change from *Open* to *Cancelled*.\n\n"
+                "Proceed?",
+                parse_mode="Markdown",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("✅ Yes, mark Cancelled",
+                                          callback_data=f"canceltrade:confirm:{page_id}")],
+                    [InlineKeyboardButton("↩️ No, go back",
+                                          callback_data="canceltrade:back")],
+                ]),
+            )
+        except Exception as e:
+            log.exception("Cancel-trade selection error")
+            await q.edit_message_text(f"❌ Could not load selected trade: {e}")
+        return
+
+    if action == "confirm" and len(parts) == 3:
+        page_id = parts[2]
+        if ctx.user_data.get("canceltrade_pending_id") != page_id:
+            await q.edit_message_text("⚠️ Confirmation expired. Run /canceltrade again.")
+            return
+        try:
+            notion.cancel_open_trade(page_id)
+            ctx.user_data.pop("canceltrade_pending_id", None)
+            await q.edit_message_text(
+                "✅ *Trade marked as Cancelled.*\n\n"
+                "The Notion record and Before-Chart are preserved. "
+                "It will no longer appear in /open or closed-trade performance statistics.",
+                parse_mode="Markdown",
+            )
+        except Exception as e:
+            log.exception("Cancel-trade update error")
+            await q.edit_message_text(f"❌ Could not cancel trade: {e}")
+        return
+
 # ── /cancel ───────────────────────────────────────────────────────────────────
 async def cancel_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> int:
     """Cancel the active flow from any inline keyboard."""
