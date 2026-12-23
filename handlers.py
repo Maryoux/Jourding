@@ -775,7 +775,7 @@ async def cmd_stats(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await msg.edit_text(
             f"📊 *Journal — {s['total']} closed trades*\n\n"
             f"Win rate: `{s['win_rate']}%`  ({s['wins']}W / {s['losses']}L / {s['be']}BE)\n"
-            f"Avg R:R:  `{s['avg_rr']:.2f}R`\n\n"
+            f"Avg R:R:  `{s['avg_rr']:.2f}R`  ({s.get('valid_rr_trades', 0)} valid trades)\n\n"
             f"🏆 Best:  {best}\n"
             f"💀 Worst: {worst}",
             parse_mode="Markdown",
