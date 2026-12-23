@@ -253,43 +253,87 @@ def query_closed_trades(page_size: int = 100) -> list[dict]:
 
 
 def get_stats() -> dict:
+    """Return closed-trade stats.
+
+    Win rate excludes BE: wins / (wins + losses).
+    Avg RR, best and worst use every trade with valid price data, including
+    valid BE trades (0R), and exclude missing/invalid price records.
+    """
+    import math
+
     pages = query_closed_trades()
     total = len(pages)
-    if total == 0:
-        return {"total": 0, "wins": 0, "losses": 0, "be": 0,
-                "win_rate": 0, "avg_rr": 0, "best": None, "worst": None}
-
     wins = losses = be = 0
     rr_values, trade_rrs = [], []
 
     for p in pages:
-        props  = p.get("properties", {})
+        props = p.get("properties", {})
         result = (props.get("Result", {}).get("select") or {}).get("name", "")
-        # Actual RR comes from the Notion formula — read as formula result
-        actual_rr_prop = props.get("Actual RR", {})
-        rr = actual_rr_prop.get("formula", {}).get("number")
+
+        if result == "Win":
+            wins += 1
+        elif result == "Loss":
+            losses += 1
+        elif result == "BE":
+            be += 1
+        else:
+            # Do not silently classify unknown/missing result values as BE.
+            log.warning("Ignoring unknown trade result in stats: %r (page %s)",
+                        result, p.get("id"))
 
         title = props.get("Symbol", {}).get("title", [])
-        sym   = title[0].get("plain_text", "?") if title else "?"
+        symbol = title[0].get("plain_text", "?") if title else "?"
 
-        if result == "Win":   wins   += 1
-        elif result == "Loss": losses += 1
-        else:                  be     += 1
+        # A zero from the Notion formula is ambiguous: it can mean a genuine
+        # BE, or missing prices (the database formula defaults missing data to 0).
+        # Validate source prices and directional risk before accepting the RR.
+        def number(prop_name):
+            value = (props.get(prop_name, {}).get("number"))
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return None
+            value = float(value)
+            return value if math.isfinite(value) else None
 
-        if rr is not None:
-            rr_values.append(rr)
-            trade_rrs.append((sym, rr))
+        entry = number("Entry")
+        stop = number("SL")
+        exit_price = number("Exit")
+        direction = (props.get("Direction", {}).get("select") or {}).get("name", "")
 
-    win_rate = wins / total * 100 if total else 0
-    avg_rr   = sum(rr_values) / len(rr_values) if rr_values else 0
+        if None in (entry, stop, exit_price) or entry == 0 or stop == 0 or exit_price == 0:
+            continue
+
+        if direction == "Long":
+            risk = entry - stop
+            reward = exit_price - entry
+        elif direction == "Short":
+            risk = stop - entry
+            reward = entry - exit_price
+        else:
+            continue
+
+        # Stop must be on the correct side of entry; zero/negative risk is invalid.
+        if not math.isfinite(risk) or risk <= 0 or not math.isfinite(reward):
+            continue
+
+        rr = reward / risk
+        if not math.isfinite(rr):
+            continue
+
+        rr_values.append(rr)
+        trade_rrs.append((symbol, rr))
+
+    decisive_trades = wins + losses
+    win_rate = wins / decisive_trades * 100 if decisive_trades else 0
+    avg_rr = sum(rr_values) / len(rr_values) if rr_values else 0
 
     return {
-        "total":    total,
-        "wins":     wins,
-        "losses":   losses,
-        "be":       be,
+        "total": total,
+        "wins": wins,
+        "losses": losses,
+        "be": be,
         "win_rate": round(win_rate, 1),
-        "avg_rr":   round(avg_rr, 2),
-        "best":     max(trade_rrs, key=lambda x: x[1]) if trade_rrs else None,
-        "worst":    min(trade_rrs, key=lambda x: x[1]) if trade_rrs else None,
+        "avg_rr": round(avg_rr, 2),
+        "valid_rr_trades": len(rr_values),
+        "best": max(trade_rrs, key=lambda x: x[1]) if trade_rrs else None,
+        "worst": min(trade_rrs, key=lambda x: x[1]) if trade_rrs else None,
     }
